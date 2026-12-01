@@ -6,7 +6,7 @@ on:
       - experiment/sccache
     paths:
       - Dockerfile
-      - .github/workflows/sccache-benchmark*.yml
+      - .github/workflows/sccache-benchmark.yml
 
 permissions:
   contents: read

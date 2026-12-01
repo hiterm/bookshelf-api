@@ -5,7 +5,12 @@ on:
     inputs:
       sample:
         type: number
-        required: true
+        default: 1
+      dependency:
+        type: string
+      before_update:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,8 +39,22 @@ jobs:
         shell: bash
         env:
           SAMPLE: ${{ inputs.sample }}
+          DEPENDENCY: ${{ inputs.dependency }}
+          BEFORE_UPDATE: ${{ inputs.before_update }}
         run: |
-          if (( SAMPLE > 2 )); then
+          if [[ -n "$DEPENDENCY" ]]; then
+            case "$DEPENDENCY" in
+              reqwest|tokio) ;;
+              *) echo "Unknown dependency benchmark: $DEPENDENCY" >&2; exit 1 ;;
+            esac
+            if [[ "$BEFORE_UPDATE" == true ]]; then
+              git --no-pager apply --unidiff-zero ".github/benchmarks/$DEPENDENCY-before.patch"
+              echo "phase=before-update" >> "$GITHUB_OUTPUT"
+            else
+              echo "phase=after-update" >> "$GITHUB_OUTPUT"
+            fi
+            echo "sample=$(sha256sum Cargo.lock | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          elif (( SAMPLE > 2 )); then
             # Force a real rustc input change without changing dependencies or runtime behavior.
             printf '\n// sccache benchmark sample %s\n' "$SAMPLE" >> src/lib.rs
             echo "sample=$SAMPLE" >> "$GITHUB_OUTPUT"
@@ -56,8 +75,8 @@ jobs:
           path: |
             usr-local-cargo-registry
             ${{ matrix.use_sccache == '0' && 'app-target' || '' }}
-          key: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}-${{ matrix.use_sccache == '1' && '1' || steps.benchmark.outputs.sample }}
-          restore-keys: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}-
+          key: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ matrix.use_sccache == '1' && inputs.dependency == '' && '1' || steps.benchmark.outputs.sample }}
+          restore-keys: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-
       - name: Inject Cargo cache into Docker
         uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
         with:
@@ -86,7 +105,7 @@ jobs:
           context: .
           build-args: &build-args |
             USE_SCCACHE=${{ matrix.use_sccache }}
-            SCCACHE_GHA_VERSION=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+            SCCACHE_GHA_VERSION=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}
           secret-envs: &cache-secret-envs ${{ matrix.use_sccache == '1' && 'actions_results_url=ACTIONS_RESULTS_URL,actions_runtime_token=ACTIONS_RUNTIME_TOKEN' || '' }}
           push: false
           load: true
@@ -94,8 +113,8 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
-          cache-to: type=gha,mode=max,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
+          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}
+          cache-to: type=gha,mode=max,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}
 
       - name: Run container and health check
         run: |
@@ -154,7 +173,7 @@ jobs:
           load: true
           tags: bookshelf-api:tls-check
           target: tls-check
-          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
+          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}
       - name: Verify HTTPS connectivity via reqwest
         run: docker run --rm bookshelf-api:tls-check
 

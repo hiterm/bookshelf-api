@@ -1,0 +1,42 @@
+name: Benchmark Docker cache after dependency updates
+
+on:
+  push:
+    branches:
+      - experiment/sccache
+    paths:
+      - .github/benchmarks/*.patch
+      - .github/workflows/sccache-dependency-benchmark.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sccache-dependency-benchmark
+  cancel-in-progress: true
+
+jobs:
+  reqwest-before:
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      dependency: reqwest
+      before_update: true
+
+  reqwest-after:
+    needs: reqwest-before
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      dependency: reqwest
+
+  tokio-before:
+    needs: reqwest-after
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      dependency: tokio
+      before_update: true
+
+  tokio-after:
+    needs: tokio-before
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      dependency: tokio

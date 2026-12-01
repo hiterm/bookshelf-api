@@ -1,0 +1,42 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -56 +56 @@
+- "base64 0.22.1",
++ "base64",
+@@ -239 +239 @@
+- "base64 0.22.1",
++ "base64",
+@@ -327,6 +326,0 @@
+-name = "base64"
+-version = "0.23.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+-
+-[[package]]
+@@ -1196 +1190 @@
+- "base64 0.22.1",
++ "base64",
+@@ -1347 +1341 @@
+- "base64 0.22.1",
++ "base64",
+@@ -1583 +1577 @@
+- "base64 0.22.1",
++ "base64",
+@@ -1880 +1874 @@
+- "base64 0.22.1",
++ "base64",
+@@ -2247 +2241 @@
+-version = "0.13.5"
++version = "0.13.4"
+@@ -2249 +2243 @@
+-checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
++checksum = "219c5811de6525e5416c7d5d53bb656d3afdbc6c5af816e0802bcfa42dbdc1c3"
+@@ -2251 +2245 @@
+- "base64 0.23.1",
++ "base64",
+@@ -2717 +2711 @@
+- "base64 0.22.1",
++ "base64",
+@@ -2823 +2817 @@
+- "base64 0.22.1",
++ "base64",
