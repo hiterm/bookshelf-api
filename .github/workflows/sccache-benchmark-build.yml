@@ -8,6 +8,9 @@ on:
         default: 1
       dependency:
         type: string
+      empty_target:
+        type: boolean
+        default: false
       before_update:
         type: boolean
         default: false
@@ -74,13 +77,13 @@ jobs:
         with:
           path: |
             usr-local-cargo-registry
-            ${{ matrix.use_sccache == '0' && 'app-target' || '' }}
+            ${{ matrix.use_sccache == '0' && !inputs.empty_target && 'app-target' || '' }}
           key: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ matrix.use_sccache == '1' && inputs.dependency == '' && '1' || steps.benchmark.outputs.sample }}
           restore-keys: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-
       - name: Inject Cargo cache into Docker
         uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
         with:
-          cache-map: ${{ matrix.use_sccache == '1' && '{"usr-local-cargo-registry":"/usr/local/cargo/registry"}' || '{"usr-local-cargo-registry":"/usr/local/cargo/registry","app-target":"/app/target"}' }}
+          cache-map: ${{ (matrix.use_sccache == '1' || inputs.empty_target) && '{"usr-local-cargo-registry":"/usr/local/cargo/registry"}' || '{"usr-local-cargo-registry":"/usr/local/cargo/registry","app-target":"/app/target"}' }}
           skip-extraction: ${{ steps.cache.outputs.cache-hit }}
       - name: Read GitHub Actions cache credentials
         id: cache-credentials
@@ -113,8 +116,8 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}
-          cache-to: type=gha,mode=max,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}
+          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ inputs.empty_target && inputs.sample || 'shared' }}
+          cache-to: type=gha,mode=max,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ inputs.empty_target && inputs.sample || 'shared' }}
 
       - name: Run container and health check
         run: |
@@ -173,7 +176,7 @@ jobs:
           load: true
           tags: bookshelf-api:tls-check
           target: tls-check
-          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}
+          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ inputs.empty_target && inputs.sample || 'shared' }}
       - name: Verify HTTPS connectivity via reqwest
         run: docker run --rm bookshelf-api:tls-check
 

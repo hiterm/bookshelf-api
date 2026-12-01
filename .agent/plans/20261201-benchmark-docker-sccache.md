@@ -69,3 +69,8 @@ Run a separate benchmark for reqwest 0.13.4 → 0.13.5 and Tokio 1.53.1 → 1.54
 | Tokio 1.53.1 → 1.54.1 | 273 | 312 | 103 | 207 | 94.01% |
 
 Both sccache post-update builds reported zero cache write errors and zero rate-limit log entries. The reqwest seed had three final write errors and 449 rate-limit log entries. The Tokio seed had zero final write errors and 112 rate-limit log entries. There was one post-update measurement per mode and dependency. Both updates favored the existing target cache.
+
+
+## Empty target follow-up
+
+Seed both modes on the same source and lockfile. Measure a second build on fresh runners with both Cargo registry caches available. Both jobs omit target restoration and use a new BuildKit cache scope, forcing Cargo to run without previously built artifacts. Only the sccache mode can use its remote compiler outputs from the seed build. Report end-to-end times, Cargo times, Rust hits and errors, and confirmation that the build and image checks ran.

@@ -1,0 +1,25 @@
+name: Benchmark Docker cache with an empty Cargo target
+
+on:
+  push:
+    branches:
+      - experiment/sccache
+    paths:
+      - .github/workflows/sccache-empty-target-benchmark.yml
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 1
+      empty_target: true
+
+  empty-target:
+    needs: seed
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 2
+      empty_target: true
