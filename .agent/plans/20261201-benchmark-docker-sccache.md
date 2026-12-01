@@ -12,8 +12,8 @@ Measure whether the GitHub Actions backend in sccache 0.20.0 can replace the tra
 
 - [x] Inspect the current Docker image build and cache scopes.
 - [x] Implement the experimental workflow and validate its syntax, Dockerfile, and summary calculation.
-- [ ] Run the full benchmark on GitHub Actions and record its results.
-- [ ] Apply the adoption criteria before changing the regular CI job.
+- [x] Run the full benchmark on GitHub Actions and record its results.
+- [x] Apply the adoption criteria. Keep the regular CI cache.
 
 
 ## Surprises & Discoveries
@@ -30,7 +30,19 @@ The experiment serializes cache writers and starts fresh runners between samples
 
 ## Outcomes & Retrospective
 
-The new run will supersede the first run. Production cache changes depend on the comparable source-change results.
+[GitHub Actions run 46568134213](https://github.com/hiterm/bookshelf-api/actions/runs/46568134213) passed the health and TLS checks in all ten builds. The times below are measured from the first to the last line in each job log and rounded to seconds.
+
+| Sample | Existing job (s) | sccache job (s) | Existing Cargo (s) | sccache Cargo (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Cold | 345 | 495 | 198 | 417 |
+| Same source, warm | 82 | 89 | — | — |
+| Source change 1 | 179 | 223 | 52 | 146 |
+| Source change 2 | 219 | 221 | 63 | 151 |
+| Source change 3 | 223 | 223 | 62 | 146 |
+
+The median source-change job took 219 seconds with the existing cache and 223 seconds with sccache, an increase of 1.8%. The corresponding Cargo medians were 62 and 146 seconds. BuildKit reused the Cargo build layer in both same-source warm jobs. All three sccache source-change samples reported 99.75% Rust hits, zero read/write errors, and zero rate-limit log entries. The cold sccache sample recorded 108 rate-limit log entries and zero final write errors.
+
+The candidate missed the 10% improvement threshold. Retain the existing target cache and cache-dance configuration in regular CI.
 
 
 ## Context and Orientation
