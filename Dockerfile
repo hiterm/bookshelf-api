@@ -10,12 +10,12 @@ WORKDIR ${BUILDDIR}
 ARG USE_SCCACHE=0
 RUN if [ "$USE_SCCACHE" = 1 ]; then \
       set -e; \
-      archive=sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz; \
+      archive=sccache-v0.20.0-x86_64-unknown-linux-musl.tar.gz; \
       temp_dir="$(mktemp -d)"; \
       cd "$temp_dir"; \
       curl --fail --silent --show-error --location \
-        "https://github.com/mozilla/sccache/releases/download/v0.20.1/$archive" -o "$archive"; \
-      echo "c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9  $archive" | sha256sum --check; \
+        "https://github.com/mozilla/sccache/releases/download/v0.20.0/$archive" -o "$archive"; \
+      echo "c3c5db9cd7e3be12b7bab350d8fe8ae7dcfb7269d5432b269e0dffa1a87c6ed2  $archive" | sha256sum --check; \
       tar -xzf "$archive" --strip-components=1 --wildcards '*/sccache'; \
       install -m 0755 sccache /usr/local/bin/sccache; \
       rm -rf "$temp_dir"; \
@@ -45,15 +45,29 @@ if [ "$USE_SCCACHE" = 1 ]; then
     : "${ACTIONS_RESULTS_URL:?Missing GitHub Actions cache endpoint}"
     : "${ACTIONS_RUNTIME_TOKEN:?Missing GitHub Actions cache token}"
     : "${SCCACHE_GHA_VERSION:?Missing sccache cache namespace}"
-    export SCCACHE_GHA_VERSION SCCACHE_GHA_ENABLED=on RUSTC_WRAPPER=/usr/local/bin/sccache
+    # GitHub.com uses cache API v2. The runner's flag is absent inside BuildKit.
+    export ACTIONS_CACHE_SERVICE_V2=true SCCACHE_GHA_VERSION SCCACHE_GHA_ENABLED=on
+    # Avoid blocking server startup on the retry layer's storage probe in v0.20.0.
+    export SCCACHE_SKIP_CACHE_CHECK=1 RUSTC_WRAPPER=/usr/local/bin/sccache
+    SCCACHE_ERROR_LOG=$(mktemp)
+    export SCCACHE_ERROR_LOG SCCACHE_LOG=warn
+    trap 'rm -f "$SCCACHE_ERROR_LOG"' EXIT
     sccache --start-server
 fi
 cargo_started=$(date +%s)
 cargo build --locked --release
 echo "Cargo build elapsed: $(($(date +%s) - cargo_started)) seconds"
 if [ "$USE_SCCACHE" = 1 ]; then
-    sccache --show-stats
     sccache --stop-server
+    # Only publish aggregate error classes. The raw log can contain request URLs.
+    awk '
+        /RateLimited|429 Too Many Requests/ { rate_limited++ }
+        /PermissionDenied|403 Forbidden/ { permission_denied++ }
+        END {
+            printf "sccache rate-limit log entries: %d\n", rate_limited
+            printf "sccache permission-denied log entries: %d\n", permission_denied
+        }
+    ' "$SCCACHE_ERROR_LOG"
 fi
 cp ./target/release/$APP_NAME /bin/server
 cp ./target/release/check_tls /bin/check_tls

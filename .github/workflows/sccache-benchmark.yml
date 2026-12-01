@@ -11,7 +11,9 @@ on:
 permissions:
   contents: read
 
-concurrency: sccache-benchmark
+concurrency:
+  group: sccache-benchmark
+  cancel-in-progress: true
 
 jobs:
   cold:

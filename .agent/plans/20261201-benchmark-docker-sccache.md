@@ -5,7 +5,7 @@ This ExecPlan is a living document. Update Progress, Surprises & Discoveries, De
 
 ## Purpose / Big Picture
 
-Measure whether the GitHub Actions backend in sccache 0.20.1 can replace the transfer of compiled Cargo artifacts for the Docker image CI job. The benchmark reports linked job durations and preserves the image health and TLS checks.
+Measure whether the GitHub Actions backend in sccache 0.20.0 can replace the transfer of compiled Cargo artifacts for the Docker image CI job. The benchmark reports linked job durations and preserves the image health and TLS checks.
 
 
 ## Progress
@@ -18,17 +18,19 @@ Measure whether the GitHub Actions backend in sccache 0.20.1 can replace the tra
 
 ## Surprises & Discoveries
 
-The build action needs a path context to see a source edit made on the runner. A warm unchanged-source build may skip Cargo entirely because BuildKit can reuse the build layer. The altered-source samples must therefore show a Cargo elapsed time in their build logs. Local Docker could not resolve github.com while fetching the sccache archive. On the host, the published SHA-256 matched and the extracted binary reported version 0.20.1.
+The build action needs a path context to see a source edit made on the runner. A warm unchanged-source build may skip Cargo entirely because BuildKit can reuse the build layer. The altered-source samples must therefore show a Cargo elapsed time in their build logs. Local Docker could not resolve github.com while fetching the sccache archive. On the host, the published SHA-256 matched and the extracted binary for the first run reported version 0.20.1. GitHub Actions run 46566505306 passed the cold health and TLS checks in both modes. Its sccache job had 1,119 cache misses and 1,119 write errors. OpenDAL selects v1 without the runner’s ACTIONS_CACHE_SERVICE_V2 flag, which was absent in the Docker build. The next run explicitly selects v2.
 
 
 ## Decision Log
+
+Upstream PR 3067 reverted the entire retry layer in sccache 0.20.1. Use 0.20.0, the release with PR 2911, and skip its optional storage probe to avoid the startup timeout from that layer. Keep raw sccache error logs inside the Docker build and print only aggregate classifications.
 
 The experiment serializes cache writers and starts fresh runners between samples. It uses separate cache namespaces for each workflow run attempt. The sccache job reuses the registry-only archive across source edits. The baseline continues saving a new compiled-target archive for each changed source, matching regular CI's per-commit key.
 
 
 ## Outcomes & Retrospective
 
-The benchmark is implemented. GitHub Actions measurements are pending.
+The new run will supersede the first run. Production cache changes depend on the comparable source-change results.
 
 
 ## Context and Orientation
