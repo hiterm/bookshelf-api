@@ -1,2 +1,5 @@
 /target
 .env.*
+/.git
+/app-target
+/usr-local-cargo-registry

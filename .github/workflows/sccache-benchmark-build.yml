@@ -1,0 +1,167 @@
+name: Benchmark a Docker Rust cache sample
+
+on:
+  workflow_call:
+    inputs:
+      sample:
+        type: number
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: ${{ matrix.mode }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - mode: target-cache
+            use_sccache: '0'
+          - mode: sccache
+            use_sccache: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+      - name: Select benchmark input
+        id: benchmark
+        shell: bash
+        env:
+          SAMPLE: ${{ inputs.sample }}
+        run: |
+          if (( SAMPLE > 2 )); then
+            # Force a real rustc input change without changing dependencies or runtime behavior.
+            printf '\n// sccache benchmark sample %s\n' "$SAMPLE" >> src/lib.rs
+            echo "sample=$SAMPLE" >> "$GITHUB_OUTPUT"
+            echo "phase=source-change" >> "$GITHUB_OUTPUT"
+          else
+            echo "sample=1" >> "$GITHUB_OUTPUT"
+            if (( SAMPLE == 1 )); then
+              echo "phase=cold" >> "$GITHUB_OUTPUT"
+            else
+              echo "phase=warm" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Restore Cargo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            usr-local-cargo-registry
+            ${{ matrix.use_sccache == '0' && 'app-target' || '' }}
+          key: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}-${{ matrix.use_sccache == '1' && '1' || steps.benchmark.outputs.sample }}
+          restore-keys: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}-
+      - name: Inject Cargo cache into Docker
+        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
+        with:
+          cache-map: ${{ matrix.use_sccache == '1' && '{"usr-local-cargo-registry":"/usr/local/cargo/registry"}' || '{"usr-local-cargo-registry":"/usr/local/cargo/registry","app-target":"/app/target"}' }}
+          skip-extraction: ${{ steps.cache.outputs.cache-hit }}
+      - name: Read GitHub Actions cache credentials
+        id: cache-credentials
+        if: matrix.use_sccache == '1'
+        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
+        with:
+          script: |
+            const { ACTIONS_RESULTS_URL, ACTIONS_RUNTIME_TOKEN } = process.env;
+            if (!ACTIONS_RESULTS_URL || !ACTIONS_RUNTIME_TOKEN) {
+              core.setFailed("GitHub Actions cache credentials are unavailable");
+              return;
+            }
+            core.setSecret(ACTIONS_RUNTIME_TOKEN);
+            core.setOutput("ACTIONS_RESULTS_URL", ACTIONS_RESULTS_URL);
+            core.setOutput("ACTIONS_RUNTIME_TOKEN", ACTIONS_RUNTIME_TOKEN);
+      - name: Build test image
+        env: &cache-env
+          ACTIONS_RESULTS_URL: ${{ steps.cache-credentials.outputs.ACTIONS_RESULTS_URL }}
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.cache-credentials.outputs.ACTIONS_RUNTIME_TOKEN }}
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          build-args: &build-args |
+            USE_SCCACHE=${{ matrix.use_sccache }}
+            SCCACHE_GHA_VERSION=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          secret-envs: &cache-secret-envs ${{ matrix.use_sccache == '1' && 'actions_results_url=ACTIONS_RESULTS_URL,actions_runtime_token=ACTIONS_RUNTIME_TOKEN' || '' }}
+          push: false
+          load: true
+          tags: bookshelf-api:test
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
+          cache-to: type=gha,mode=max,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
+
+      - name: Run container and health check
+        run: |
+          test_image=bookshelf-api:test
+          docker network create test-network
+
+          docker run -d --name postgres --network test-network \
+            -e POSTGRES_PASSWORD=password \
+            -e POSTGRES_USER=bookshelf \
+            -e POSTGRES_DB=bookshelf \
+            postgres:15
+
+          # Wait for PostgreSQL to be ready
+          for i in {1..30}; do
+            if docker exec postgres pg_isready -U bookshelf; then
+              echo "PostgreSQL is ready"
+              break
+            fi
+            sleep 1
+          done
+
+          docker run -d --name test-container --network test-network -p 8080:8080 \
+            -e PORT=8080 \
+            -e DATABASE_URL=postgres://bookshelf:password@postgres:5432/bookshelf \
+            -e ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080 \
+            -e RUST_LOG=debug \
+            -e JWT_AUDIENCE=dummy \
+            -e JWT_DOMAIN=dummy \
+            "$test_image"
+
+          for i in {1..20}; do
+            if curl --fail http://localhost:8080/health 2>/dev/null; then
+              echo "Health check passed after ${i} seconds"
+              docker stop -t 1 test-container postgres
+              docker network remove test-network
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "Health check failed after 20 seconds"
+          echo "=== Container Logs ==="
+          docker logs test-container
+          docker stop -t 1 test-container postgres
+          docker network remove test-network
+          exit 1
+
+      - name: Build tls-check image
+        env: *cache-env
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          build-args: *build-args
+          secret-envs: *cache-secret-envs
+          push: false
+          load: true
+          tags: bookshelf-api:tls-check
+          target: tls-check
+          cache-from: type=gha,scope=sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
+      - name: Verify HTTPS connectivity via reqwest
+        run: docker run --rm bookshelf-api:tls-check
+
+      - name: Identify benchmark sample
+        if: always()
+        env:
+          MODE: ${{ matrix.mode }}
+          PHASE: ${{ steps.benchmark.outputs.phase }}
+        run: |
+          echo "Benchmark: $MODE ($PHASE)" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,101 @@
+name: Benchmark Docker Rust cache
+
+on:
+  push:
+    branches:
+      - experiment/sccache
+    paths:
+      - Dockerfile
+      - .github/workflows/sccache-benchmark*.yml
+
+permissions:
+  contents: read
+
+concurrency: sccache-benchmark
+
+jobs:
+  cold:
+    name: cold
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 1
+  warm:
+    name: warm
+    needs: cold
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 2
+  source-change-1:
+    name: source-change-1
+    needs: warm
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 3
+  source-change-2:
+    name: source-change-2
+    needs: source-change-1
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 4
+  source-change-3:
+    name: source-change-3
+    needs: source-change-2
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 5
+
+  summary:
+    if: always()
+    needs: [cold, warm, source-change-1, source-change-2, source-change-3]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
+        with:
+          script: |
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...context.repo,
+              run_id: context.runId,
+              attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
+              per_page: 100,
+            });
+            const rows = [];
+            const durations = { "target-cache": [], sccache: [] };
+            const elapsed = step => step?.started_at && step?.completed_at
+              ? (Date.parse(step.completed_at) - Date.parse(step.started_at)) / 1000
+              : "—";
+            for (const job of jobs) {
+              if (!job.name.includes(" / ")) continue;
+              const [phase, mode] = job.name.split(" / ");
+              const seconds = elapsed(job);
+              const restore = elapsed(job.steps.find(step => step.name === "Restore Cargo cache"));
+              const build = elapsed(job.steps.find(step => step.name === "Build test image"));
+              const cachePost = job.steps.filter(step =>
+                step.name === "Post Restore Cargo cache" ||
+                step.name === "Post Inject Cargo cache into Docker");
+              const save = cachePost.reduce((total, step) => total + Number(elapsed(step) || 0), 0);
+              rows.push(
+                `| [${phase} / ${mode}](${job.html_url}) | ${job.conclusion} | ${seconds} | ${restore} | ${build} | ${save} |\n`
+              );
+              if (phase.startsWith("source-change") && job.conclusion === "success" &&
+                  typeof seconds === "number" && Object.hasOwn(durations, mode)) {
+                durations[mode].push(seconds);
+              }
+            }
+            core.summary
+              .addHeading("Docker Rust cache benchmark")
+              .addRaw("| Sample | Result | Job (s) | Restore (s) | Docker build (s) | Cargo cache post steps (s) |\n")
+              .addRaw("| --- | --- | ---: | ---: | ---: | ---: |\n")
+              .addRaw(rows.join(""));
+            if (Object.values(durations).every(values => values.length === 3)) {
+              const median = values => values.toSorted((a, b) => a - b)[1];
+              const baseline = median(durations["target-cache"]);
+              const candidate = median(durations.sccache);
+              const reduction = baseline ? 100 * (baseline - candidate) / baseline : 0;
+              core.summary.addRaw(
+                `\nSource-change median: ${baseline}s → ${candidate}s (${reduction.toFixed(1)}% reduction).\n`
+              );
+            }
+            core.summary.addRaw("\nThe build logs include Cargo elapsed time and sccache statistics.\n");
+            await core.summary.write();

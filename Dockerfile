@@ -7,6 +7,22 @@ ARG APP_NAME=bookshelf-api
 ARG BUILDDIR=/app
 WORKDIR ${BUILDDIR}
 
+ARG USE_SCCACHE=0
+RUN if [ "$USE_SCCACHE" = 1 ]; then \
+      set -e; \
+      archive=sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz; \
+      temp_dir="$(mktemp -d)"; \
+      cd "$temp_dir"; \
+      curl --fail --silent --show-error --location \
+        "https://github.com/mozilla/sccache/releases/download/v0.20.1/$archive" -o "$archive"; \
+      echo "c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9  $archive" | sha256sum --check; \
+      tar -xzf "$archive" --strip-components=1 --wildcards '*/sccache'; \
+      install -m 0755 sccache /usr/local/bin/sccache; \
+      rm -rf "$temp_dir"; \
+    fi
+
+ARG SCCACHE_GHA_VERSION
+
 # Build the application.
 # Leverage a cache mount to /usr/local/cargo/registry/
 # for downloaded dependencies and a cache mount to /app/target/ for
@@ -20,10 +36,25 @@ RUN --mount=type=bind,source=src,target=src \
     --mount=type=bind,source=e2e,target=e2e \
     --mount=type=cache,target=${BUILDDIR}/target/ \
     --mount=type=cache,target=/usr/local/cargo/registry/ \
+    --mount=type=secret,id=actions_results_url,env=ACTIONS_RESULTS_URL \
+    --mount=type=secret,id=actions_runtime_token,env=ACTIONS_RUNTIME_TOKEN \
     --mount=type=bind,source=migrations,target=migrations \
     <<EOF
 set -e
+if [ "$USE_SCCACHE" = 1 ]; then
+    : "${ACTIONS_RESULTS_URL:?Missing GitHub Actions cache endpoint}"
+    : "${ACTIONS_RUNTIME_TOKEN:?Missing GitHub Actions cache token}"
+    : "${SCCACHE_GHA_VERSION:?Missing sccache cache namespace}"
+    export SCCACHE_GHA_VERSION SCCACHE_GHA_ENABLED=on RUSTC_WRAPPER=/usr/local/bin/sccache
+    sccache --start-server
+fi
+cargo_started=$(date +%s)
 cargo build --locked --release
+echo "Cargo build elapsed: $(($(date +%s) - cargo_started)) seconds"
+if [ "$USE_SCCACHE" = 1 ]; then
+    sccache --show-stats
+    sccache --stop-server
+fi
 cp ./target/release/$APP_NAME /bin/server
 cp ./target/release/check_tls /bin/check_tls
 EOF
