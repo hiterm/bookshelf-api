@@ -60,3 +60,12 @@ Use the GitHub Actions summary for the end-to-end, Cargo cache restore, Docker b
 ## Dependency update follow-up
 
 Run a separate benchmark for reqwest 0.13.4 → 0.13.5 and Tokio 1.53.1 → 1.54.1. Both updates were in Renovate PR 307. The experiment isolates the relevant Cargo.lock entries on the same application source. The reqwest update includes the base64 version it requires. The updated baseline is the same for both cases. Each case gets its own cache namespace, populated by building the earlier lockfile, and measures its first build with the updated lockfile. Both modes restore the prior registry cache and can save newly downloaded dependencies under the updated lockfile key. Only the existing mode transfers the target cache. Retain the ordinary CI configuration while measuring these two cases.
+
+[GitHub Actions run 46648569652](https://github.com/hiterm/bookshelf-api/actions/runs/46648569652) passed the health and TLS checks in all eight jobs. Both post-update builds in each case restored their pre-update archive. Job times are measured from the first to last log line, rounded to seconds.
+
+| Update | Existing job (s) | sccache job (s) | Existing Cargo (s) | sccache Cargo (s) | sccache Rust hit rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| reqwest 0.13.4 → 0.13.5 | 226 | 262 | 67 | 160 | 99.00% |
+| Tokio 1.53.1 → 1.54.1 | 273 | 312 | 103 | 207 | 94.01% |
+
+Both sccache post-update builds reported zero cache write errors and zero rate-limit log entries. The reqwest seed had three final write errors and 449 rate-limit log entries. The Tokio seed had zero final write errors and 112 rate-limit log entries. There was one post-update measurement per mode and dependency. Both updates favored the existing target cache.
