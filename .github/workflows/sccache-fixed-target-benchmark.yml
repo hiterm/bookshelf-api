@@ -1,0 +1,38 @@
+name: Benchmark sccache with a fixed target cache
+
+on:
+  push:
+    branches:
+      - experiment/sccache
+    paths:
+      - .github/workflows/sccache-fixed-target-benchmark.yml
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      fixed_target: true
+
+  library-edit:
+    needs: seed
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 2
+      fixed_target: true
+
+  server-edit:
+    needs: library-edit
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 3
+      fixed_target: true
+
+  tls-edit:
+    needs: server-edit
+    uses: ./.github/workflows/sccache-benchmark-build.yml
+    with:
+      sample: 4
+      fixed_target: true

@@ -8,6 +8,9 @@ on:
         default: 1
       dependency:
         type: string
+      fixed_target:
+        type: boolean
+        default: false
       empty_target:
         type: boolean
         default: false
@@ -41,11 +44,25 @@ jobs:
         id: benchmark
         shell: bash
         env:
+          FIXED_TARGET: ${{ inputs.fixed_target }}
           SAMPLE: ${{ inputs.sample }}
           DEPENDENCY: ${{ inputs.dependency }}
           BEFORE_UPDATE: ${{ inputs.before_update }}
         run: |
-          if [[ -n "$DEPENDENCY" ]]; then
+          if [[ "$FIXED_TARGET" == true ]]; then
+            # Keep earlier edits in each successive sample.
+            for ((change = 2; change <= SAMPLE; change++)); do
+              case "$change" in
+                2) source=src/lib.rs ;;
+                3) source=src/main.rs ;;
+                4) source=src/bin/check_tls.rs ;;
+                *) echo "Unknown sample: $change" >&2; exit 1 ;;
+              esac
+              printf '\n// fixed-target benchmark change %s\n' "$change" >> "$source"
+            done
+            echo "sample=$(sha256sum Cargo.lock | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            echo "phase=fixed-target-$SAMPLE" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$DEPENDENCY" ]]; then
             case "$DEPENDENCY" in
               reqwest|tokio) ;;
               *) echo "Unknown dependency benchmark: $DEPENDENCY" >&2; exit 1 ;;
@@ -77,13 +94,18 @@ jobs:
         with:
           path: |
             usr-local-cargo-registry
-            ${{ matrix.use_sccache == '0' && !inputs.empty_target && 'app-target' || '' }}
-          key: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ matrix.use_sccache == '1' && inputs.dependency == '' && '1' || steps.benchmark.outputs.sample }}
+            ${{ (matrix.use_sccache == '0' || inputs.fixed_target) && !inputs.empty_target && 'app-target' || '' }}
+          key: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-${{ matrix.use_sccache == '1' && inputs.dependency == '' && !inputs.fixed_target && '1' || steps.benchmark.outputs.sample }}
           restore-keys: sccache-benchmark-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.dependency || 'source' }}-${{ matrix.mode }}-
+      - name: Verify fixed target cache was restored
+        if: inputs.fixed_target && inputs.sample > 1 && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          echo "Expected the target cache produced by the seed job." >&2
+          exit 1
       - name: Inject Cargo cache into Docker
         uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
         with:
-          cache-map: ${{ (matrix.use_sccache == '1' || inputs.empty_target) && '{"usr-local-cargo-registry":"/usr/local/cargo/registry"}' || '{"usr-local-cargo-registry":"/usr/local/cargo/registry","app-target":"/app/target"}' }}
+          cache-map: ${{ ((matrix.use_sccache == '1' && !inputs.fixed_target) || inputs.empty_target) && '{"usr-local-cargo-registry":"/usr/local/cargo/registry"}' || '{"usr-local-cargo-registry":"/usr/local/cargo/registry","app-target":"/app/target"}' }}
           skip-extraction: ${{ steps.cache.outputs.cache-hit }}
       - name: Read GitHub Actions cache credentials
         id: cache-credentials
