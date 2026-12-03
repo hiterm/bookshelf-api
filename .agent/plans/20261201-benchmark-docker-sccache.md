@@ -81,3 +81,16 @@ Seed both modes on the same source and lockfile. Measure a second build on fresh
 ## Fixed target follow-up
 
 Compare a fixed target cache with and without sccache on the same source. Seed both target archives once, then edit the library, server binary, and TLS binary in sequence. Keep earlier edits in each sample and keep the lockfile fixed. Both modes restore their seed archive on every later sample and skip target extraction and saving. Only the sccache archive can accumulate new compiler outputs across the edits. The package's library and binaries are separate Rust crate targets. Report both the total including seed and the total for the three source edits.
+
+[GitHub Actions run 47025944793](https://github.com/hiterm/bookshelf-api/actions/runs/47025944793) completed all eight jobs. Both modes restored the exact seed archive in each source-edit job. Job times are first-to-last log timestamps rounded to seconds.
+
+| Job | Fixed target (s) | Fixed target + sccache (s) | Cargo only (s) | Cargo with sccache (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Seed | 376 | 495 | 248 | 387 |
+| Library edit | 138 | 143 | 64 | 68 |
+| Server edit | 144 | 122 | 63 | 24 |
+| TLS edit | 150 | 131 | 63 | 28 |
+| Source edits only | 432 | 396 | 190 | 120 |
+| Including seed | 808 | 891 | 438 | 507 |
+
+The hybrid saved 36 seconds (8.3%) over the three source edits and added 83 seconds including seed. The first edit wrote one new cache entry. Each later build recorded one hit and zero misses, consistent with reuse of the edited library. No edit recorded a final write error or a rate-limit log entry. The seed logged 184 rate-limit entries and zero final write errors. This is one sequence of comment-only edits. The production configuration stays unchanged.
