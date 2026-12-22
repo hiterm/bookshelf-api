@@ -128,7 +128,8 @@ jobs:
           image=ghcr.io/hiterm/bookshelf-api:main
           docker tag bookshelf-api:test "$image"
           docker push "$image"
-          digest_ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)
+          digest_ref="ghcr.io/hiterm/bookshelf-api@$digest"
           echo "TEST_IMAGE=$digest_ref" >> "$GITHUB_ENV"
           docker image rm bookshelf-api:test "$image"
           docker pull "$digest_ref"
