@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.17.9](https://github.com/hiterm/bookshelf-api/compare/2.17.8...2.17.9) - 2026-12-22
+
+### Other Changes
+- Add pipefail to deploy pipelines by @hiterm in https://github.com/hiterm/bookshelf-api/pull/385
+- Update Rust crate jsonwebtoken to v12 by @renovate[bot] in https://github.com/hiterm/bookshelf-api/pull/382
+- Update rust Docker tag to v1.100.1 by @renovate[bot] in https://github.com/hiterm/bookshelf-api/pull/322
+- Update taiki-e/install-action action to v2.91.5 by @renovate[bot] in https://github.com/hiterm/bookshelf-api/pull/384
+
 ## [2.17.8](https://github.com/hiterm/bookshelf-api/compare/2.17.7...2.17.8) - 2026-12-22
 
 ### Other Changes
