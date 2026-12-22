@@ -149,6 +149,7 @@ jobs:
 
       - name: Export validated image
         run: |
+          set -o pipefail
           image_id=$(docker image inspect bookshelf-api:release --format '{{.Id}}')
           echo "${image_id}" | tee "${RUNNER_TEMP}/validated-image-id"
           docker save bookshelf-api:release |
@@ -184,6 +185,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
+          set -o pipefail
           artifact_dir="${RUNNER_TEMP}/validated-release-image"
           zstd --decompress --stdout "${artifact_dir}/validated-image.tar.zst" |
             docker load
@@ -220,6 +222,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
+          set -o pipefail
           release_image="${REGISTRY}/${IMAGE_NAME}:${RELEASE_TAG}"
           digest=$(docker buildx imagetools inspect "${release_image}" --format '{{json .Manifest}}' | jq -r '.digest')
 
